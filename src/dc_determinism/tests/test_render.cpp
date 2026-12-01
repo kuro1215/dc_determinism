@@ -324,7 +324,7 @@ TEST(xml_escape_replaces_what_xml_forbids) {
 TEST(the_svg_is_well_formed_and_shows_the_collision) {
     RenderedSource source = rendered("A", "#00a86b", source_of(head_on_frames()));
     CHECK_EQ(source.collisions.size(), static_cast<std::size_t>(1));
-    std::string svg = render_shot_svg("shot-1/end:0/shot:0", {source});
+    std::string svg = render_shot_svg("shot-1/end:0/shot:0", {source}, true);
     std::string problem;
     CHECK(well_formed(svg, problem));
     if (!problem.empty()) ::testing::report_failure(__FILE__, __LINE__, "not well-formed: " + problem);
@@ -338,24 +338,24 @@ TEST(the_svg_is_well_formed_and_shows_the_collision) {
     CHECK(svg.find("<clipPath") != std::string::npos);
     CHECK(svg.find("A: fcv1 msvc") != std::string::npos);
     // a source without a collision draws no marker and no panel
-    RenderedSource quiet = rendered("B", "#2563eb", distances({1.0f, 0.9f, 0.8f}));
-    std::string plain = render_shot_svg("quiet", {quiet});
+    RenderedSource quiet = rendered("B", "#6a51a3", distances({1.0f, 0.9f, 0.8f}));
+    std::string plain = render_shot_svg("quiet", {quiet}, true);
     CHECK(well_formed(plain, problem));
     CHECK_EQ(count_of(plain, "class=\"marker\""), static_cast<std::size_t>(0));
     CHECK(plain.find("inferred from trajectories") == std::string::npos);
     // both sources in one plot, their markers numbered independently
-    std::string both = render_shot_svg("both", {source, rendered("B", "#2563eb", source_of(head_on_frames()))});
+    std::string both = render_shot_svg("both", {source, rendered("B", "#6a51a3", source_of(head_on_frames()))}, true);
     CHECK(well_formed(both, problem));
     CHECK(both.find(">A1</text>") != std::string::npos);
     CHECK(both.find(">B1</text>") != std::string::npos);
-    CHECK(both.find("#2563eb") != std::string::npos);
+    CHECK(both.find("#6a51a3") != std::string::npos);
 }
 
 TEST(the_svg_text_from_archives_is_escaped) {
     std::string id = std::string("id&<>\"' ") + '\0' + '\x01' + "x";
     RenderedSource source = rendered("A", "#00a86b", source_of(head_on_frames()));
     source.label = "A: <engine & \"compiler\">";
-    std::string svg = render_shot_svg(id, {source});
+    std::string svg = render_shot_svg(id, {source}, true);
     std::string problem;
     CHECK(well_formed(svg, problem));
     if (!problem.empty()) ::testing::report_failure(__FILE__, __LINE__, "not well-formed: " + problem);
@@ -364,7 +364,7 @@ TEST(the_svg_text_from_archives_is_escaped) {
 }
 
 TEST(an_empty_capture_still_gets_the_sheet) {
-    std::string svg = render_shot_svg("empty", {rendered("A", "#00a86b", source_of({}))});
+    std::string svg = render_shot_svg("empty", {rendered("A", "#00a86b", source_of({}))}, true);
     std::string problem;
     CHECK(well_formed(svg, problem));
     CHECK(svg.find("class=\"sheet\"") != std::string::npos);
@@ -373,8 +373,8 @@ TEST(an_empty_capture_still_gets_the_sheet) {
 }
 
 TEST(the_svg_is_deterministic) {
-    std::string first = render_shot_svg("s", {rendered("A", "#00a86b", source_of(head_on_frames()))});
-    std::string second = render_shot_svg("s", {rendered("A", "#00a86b", source_of(head_on_frames()))});
+    std::string first = render_shot_svg("s", {rendered("A", "#00a86b", source_of(head_on_frames()))}, true);
+    std::string second = render_shot_svg("s", {rendered("A", "#00a86b", source_of(head_on_frames()))}, true);
     CHECK(first == second);
 }
 
@@ -603,8 +603,8 @@ TEST(render_trajectory_keeps_the_shot_id_in_render_json_and_the_svg_valid) {
 
 TEST(the_header_is_centred) {
     std::vector<RenderedSource> sources = {rendered("A", "#00a86b", source_of(head_on_frames())),
-                                           rendered("B", "#2563eb", source_of(head_on_frames()))};
-    std::string svg = render_shot_svg("shot-x", sources);
+                                           rendered("B", "#6a51a3", source_of(head_on_frames()))};
+    std::string svg = render_shot_svg("shot-x", sources, true);
     CHECK(svg.find("<text x=\"490.0\" y=\"22\" class=\"overlay-title\" text-anchor=\"middle\">shot shot-x</text>") !=
           std::string::npos);
     // both legend swatches start at the same x, which is left of the centre
@@ -656,7 +656,7 @@ TEST(the_log_overlay_is_split_at_absences_and_has_no_final_circle_for_a_removed_
     CHECK_EQ(data.frames, static_cast<std::int64_t>(6));
     CHECK_EQ(data.stones.size(), static_cast<std::size_t>(3));
     std::vector<RenderedSource> sources = {rendered("A", "#00a86b", source_of(head_on_frames())), log_rendered(boards)};
-    std::string svg = render_shot_svg("log-shot", sources);
+    std::string svg = render_shot_svg("log-shot", sources, true);
     std::string problem;
     CHECK(well_formed(svg, problem));
     // stone 0: two pieces, stone 1: one piece; stone 2 did not move (plus the legend swatch)
@@ -734,6 +734,147 @@ TEST(render_trajectory_draws_the_logs) {
     write_logs(dir / "bad-logs", true);
     CHECK(throws({p(dir / "a.zip"), "--logs-dir", p(dir / "bad-logs"), "--output", p(dir / "o3"), "--workers", "1"}));
     CHECK(!std::filesystem::exists(dir / "o3"));
+}
+
+// ------------------------------------------------------------------------------ collisions option, stationary stones
+
+namespace {
+
+const char* const kColorA = "#00a86b";
+const char* const kColorB = "#6a51a3";
+const char* const kColorLog = "#8f8f8f";
+
+// Both stones rest: stone 0 at (0, 36), stone 1 at (0, 35).
+RenderSource resting() { return distances({1.0f, 1.0f, 1.0f}); }
+
+// Stone 0 rests at (0, 36); stone 1 slides down from y 35.
+RenderSource one_moving() {
+    std::vector<Frame> frames;
+    for (int t = 0; t < 5; ++t) {
+        frames.push_back({state(0.0f, 36.0f), state(0.0f, 35.0f - 0.1f * static_cast<float>(t))});
+    }
+    return source_of(frames);
+}
+
+std::size_t stone_circles(const std::string& svg, const std::string& color) {
+    return count_of(svg, "fill=\"" + color + "\" fill-opacity=\"0.15\" stroke=\"" + color + "\" stroke-opacity=\"0.85\"/>");
+}
+
+// The `r` of the first final circle (class stone).
+std::string first_stone_radius(const std::string& svg) {
+    std::size_t at = svg.find("class=\"stone\"");
+    if (at == std::string::npos) return "";
+    std::size_t from = svg.find(" r=\"", at) + 4;
+    return svg.substr(from, svg.find('"', from) - from);
+}
+
+}  // namespace
+
+TEST(the_collisions_are_drawn_only_on_request) {
+    RenderedSource source = rendered("A", kColorA, source_of(head_on_frames()));
+    std::string problem;
+    std::string off = render_shot_svg("s", {source}, false);
+    CHECK(well_formed(off, problem));
+    CHECK_EQ(count_of(off, "class=\"marker\""), static_cast<std::size_t>(0));
+    CHECK(off.find("inferred from trajectories") == std::string::npos);
+    CHECK(off.find("collisions") == std::string::npos);
+    CHECK(off.find("A: fcv1 msvc  stopped  steps=19") != std::string::npos);
+    CHECK(off.find("<polyline") != std::string::npos);
+    std::string on = render_shot_svg("s", {source}, true);
+    CHECK_EQ(count_of(on, "class=\"marker\""), static_cast<std::size_t>(1));
+    CHECK(on.find("inferred from trajectories") != std::string::npos);
+    CHECK(on.find("collisions=1") != std::string::npos);
+    CHECK(on.size() > off.size());
+}
+
+TEST(a_resting_stone_of_one_source_is_drawn_once_with_one_label) {
+    std::string svg = render_shot_svg("s", {rendered("A", kColorA, resting())}, false);
+    CHECK_EQ(count_of(svg, "class=\"stone\""), static_cast<std::size_t>(2));
+    CHECK_EQ(stone_circles(svg, kColorA), static_cast<std::size_t>(2));
+    CHECK_EQ(count_of(svg, ">sid 0</text>"), static_cast<std::size_t>(1));
+    CHECK_EQ(count_of(svg, ">sid 1</text>"), static_cast<std::size_t>(1));
+}
+
+TEST(a_resting_stone_of_a_and_b_is_drawn_once_in_the_colour_of_a) {
+    RenderedSource a = rendered("A", kColorA, resting());
+    RenderedSource b = rendered("B", kColorB, resting());
+    std::string svg = render_shot_svg("s", {a, b}, false);
+    CHECK_EQ(count_of(svg, "class=\"stone\""), static_cast<std::size_t>(2));
+    CHECK_EQ(stone_circles(svg, kColorA), static_cast<std::size_t>(2));
+    CHECK_EQ(stone_circles(svg, kColorB), static_cast<std::size_t>(0));
+    CHECK_EQ(count_of(svg, ">sid 0</text>"), static_cast<std::size_t>(1));
+    // as many circles as with A alone
+    std::string alone = render_shot_svg("s", {a}, false);
+    CHECK_EQ(count_of(alone, "class=\"stone\""), static_cast<std::size_t>(2));
+}
+
+TEST(a_resting_stone_with_a_log_is_drawn_once_from_the_log_in_the_shape_of_a) {
+    std::vector<Board> boards = {board_with({{0, {0.2, 36.0}}, {1, {-0.2, 35.0}}}),
+                                 board_with({{0, {0.2, 36.0}}, {1, {-0.2, 35.0}}}),
+                                 board_with({{0, {0.2, 36.0}}, {1, {-0.2, 35.0}}})};
+    RenderedSource a = rendered("A", kColorA, resting());
+    RenderedSource b = rendered("B", kColorB, resting());
+    std::string only_a = render_shot_svg("s", {a}, false);
+    std::string svg = render_shot_svg("s", {a, b, log_rendered(boards)}, false);
+    std::string problem;
+    CHECK(well_formed(svg, problem));
+    CHECK_EQ(count_of(svg, "class=\"stone\""), static_cast<std::size_t>(2));
+    CHECK_EQ(stone_circles(svg, kColorLog), static_cast<std::size_t>(2));
+    CHECK_EQ(stone_circles(svg, kColorA), static_cast<std::size_t>(0));
+    CHECK_EQ(stone_circles(svg, kColorB), static_cast<std::size_t>(0));
+    CHECK_EQ(count_of(svg, "fill-opacity=\"0.08\""), static_cast<std::size_t>(0));  // no log outline
+    CHECK_EQ(count_of(svg, ">sid 0</text>"), static_cast<std::size_t>(1));
+    CHECK_EQ(count_of(svg, ">sid 1</text>"), static_cast<std::size_t>(1));
+    // the radius of A's final circle, the position of the log
+    CHECK(!first_stone_radius(only_a).empty());
+    CHECK(svg.find(" r=\"" + first_stone_radius(only_a) + "\" fill=\"#8f8f8f\" fill-opacity=\"0.15\"") != std::string::npos);
+    std::size_t a_at = only_a.find("class=\"stone\" cx=\"");
+    std::string a_cx = only_a.substr(a_at + 18, only_a.find('"', a_at + 18) - (a_at + 18));
+    CHECK(svg.find("class=\"stone\" cx=\"" + a_cx + "\" cy=\"") == std::string::npos);
+}
+
+TEST(a_stone_that_moved_in_one_source_is_drawn_per_source) {
+    RenderedSource a = rendered("A", kColorA, one_moving());
+    RenderedSource b = rendered("B", kColorB, resting());
+    std::string svg = render_shot_svg("s", {a, b}, false);
+    // stone 0 rests in both (once, A); stone 1 moved in A only (once per source)
+    CHECK_EQ(stone_circles(svg, kColorA), static_cast<std::size_t>(2));
+    CHECK_EQ(stone_circles(svg, kColorB), static_cast<std::size_t>(1));
+    CHECK_EQ(count_of(svg, "class=\"stone\""), static_cast<std::size_t>(3));
+}
+
+TEST(a_stone_missing_from_a_source_is_not_stationary) {
+    // the log has stone 0 only: stone 1 is drawn by A and B, stone 0 once from the log
+    std::vector<Board> boards = {board_with({{0, {0.0, 36.0}}}), board_with({{0, {0.0, 36.0}}}),
+                                 board_with({{0, {0.0, 36.0}}})};
+    RenderedSource a = rendered("A", kColorA, resting());
+    RenderedSource b = rendered("B", kColorB, resting());
+    std::string svg = render_shot_svg("s", {a, b, log_rendered(boards)}, false);
+    CHECK_EQ(stone_circles(svg, kColorLog), static_cast<std::size_t>(1));
+    CHECK_EQ(stone_circles(svg, kColorA), static_cast<std::size_t>(1));
+    CHECK_EQ(stone_circles(svg, kColorB), static_cast<std::size_t>(1));
+}
+
+TEST(render_trajectory_draws_the_collisions_only_with_the_option) {
+    testing::TempDir dir;
+    write_archive(dir / "a.zip", "fcv1", "msvc", {{"s0", 0, raw_of(0x3u, head_on_frames()), ""}});
+    CHECK_EQ(run_render({p(dir / "a.zip"), "--output", p(dir / "off")}), 0);
+    std::string off = read_file(dir / "off" / "0.svg");
+    CHECK_EQ(count_of(off, "class=\"marker\""), static_cast<std::size_t>(0));
+    CHECK(off.find("collisions") == std::string::npos);
+    Json report_off = read_json(dir / "off" / "render.json");
+    CHECK(report_off["collisions_drawn"].is_boolean());
+    CHECK(!report_off["collisions_drawn"].get<bool>());
+    CHECK_EQ(report_off["shots"][0]["sources"]["a"]["collision_count"].get<int>(), 1);
+    CHECK_EQ(report_off["shots"][0]["sources"]["a"]["collisions"].size(), static_cast<std::size_t>(1));
+
+    CHECK_EQ(run_render({p(dir / "a.zip"), "--collisions", "--output", p(dir / "on")}), 0);
+    std::string on = read_file(dir / "on" / "0.svg");
+    CHECK_EQ(count_of(on, "class=\"marker\""), static_cast<std::size_t>(1));
+    CHECK(on.find("collisions=1") != std::string::npos);
+    Json report_on = read_json(dir / "on" / "render.json");
+    CHECK(report_on["collisions_drawn"].get<bool>());
+    CHECK_EQ(report_on["shots"][0]["sources"]["a"]["collision_count"].get<int>(), 1);
 }
 
 int main() { return testing::run_all_tests(); }

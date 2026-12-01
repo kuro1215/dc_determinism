@@ -298,8 +298,8 @@ std::unique_ptr<Parser> build_parser() {
     render.add_subparsers("render_command_name");
     Parser& rtraj = render.add_command(
         "trajectory",
-        "SVG plot per shot of one or two `capture simulator` archives (A, and B overlaid on it), with the "
-        "collisions inferred from the stone positions");
+        "SVG plot per shot of one or two `capture simulator` archives (A, and B overlaid on it), optionally with "
+        "the collisions inferred from the stone positions");
     rtraj.add(positional("a", "A"));
     rtraj.add(positional("b", "B")).optional_positional = true;
     rtraj.add(value_option("--shots",
@@ -311,6 +311,9 @@ std::unique_ptr<Parser> build_parser() {
                            "prepared from; shots are found by shot id)"));
     rtraj.add(bounded_float("--contact-margin", 0, 0.005,
                             "metres added to the stone diameter for the contact test (default: 0.005)"));
+    rtraj.add(bool_option("--collisions",
+                          "also draw the inferred collisions: markers, side panel and the count in the legend "
+                          "(default: off; render.json always has them)"));
     rtraj.add(bounded_int("--workers", 1, cpus, "threads that decode and render shots (default: logical CPUs)"));
     rtraj.add(required_option("--output", "new directory for the SVG files and render.json (never overwritten)"));
 

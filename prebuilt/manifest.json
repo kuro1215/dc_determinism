@@ -370,7 +370,7 @@
   "dc_determinism": {
     "source": {
       "path": "src/dc_determinism",
-      "tree_sha256_lf": "47fb09c68101e02127930feace415290e5439c0f1aca66d92a1b988fe9339c1b",
+      "tree_sha256_lf": "c2fb357663b979d789b97fb5dbd1354e642e95de3095367aba5a4356e996a30f",
       "dependencies": {
         "nlohmann-json": {
           "path": "src/vendor/nlohmann-json",
@@ -402,7 +402,7 @@
     "binaries": {
       "windows-amd64": {
         "path": "prebuilt/dc_determinism/windows-amd64/dc_determinism.exe",
-        "sha256": "37e0ff6db57b553c1b9aa841e64482ceb902ae61ebaf4396cac1ef7a97e60636",
+        "sha256": "5a37dfd5f0702a2058c1b5e38e670058de0ba5b4f8a7d5fa94e4175440ac6406",
         "compiler": "Microsoft (R) C/C++ Optimizing Compiler Version 19.52.37029 for x64",
         "flags": [
           "/nologo",
@@ -436,7 +436,7 @@
       },
       "linux-amd64": {
         "path": "prebuilt/dc_determinism/linux-amd64/dc_determinism",
-        "sha256": "d8f0fab902db2fae61f7cd433c3f8fcb3ffc4ef0f75021f48f58ed83e2a670be",
+        "sha256": "c05423a996e1d3075a147d16f8d3e658dd6533ff44f4d998098b8f736e0ea8eb",
         "compiler": "g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
         "flags": [
           "-O3",

@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <set>
 
 #include "sim/metrics.hpp"
@@ -217,7 +218,8 @@ std::vector<StoneView> stone_views(const RenderSource& source, bool log) {
 
 class Plot {
 public:
-    Plot(const std::string& shot_id, const std::vector<RenderedSource>& sources) : shot_id_(shot_id), sources_(sources) {}
+    Plot(const std::string& shot_id, const std::vector<RenderedSource>& sources, bool draw_collisions)
+        : shot_id_(shot_id), sources_(sources), draw_collisions_(draw_collisions) {}
 
     std::string render();
 
@@ -226,6 +228,7 @@ private:
     double sy(double y) const { return off_y_ + plot_h_ - (y - kViewMinY) * scale_; }
 
     void layout();
+    void find_stationary();
     void add_hard_box(Box box, double padding = 0.0) {
         hard_.push_back(Box{box.x0 - padding, box.y0 - padding, box.x1 + padding, box.y1 + padding});
     }
@@ -242,7 +245,11 @@ private:
 
     const std::string& shot_id_;
     const std::vector<RenderedSource>& sources_;
+    bool draw_collisions_;
     std::vector<std::vector<StoneView>> views_;
+    // Stones that moved in no source: the id -> the source and view they are drawn from (empty: nothing to draw).
+    std::map<int, std::optional<std::pair<std::size_t, const StoneView*>>> stationary_;
+    std::size_t first_engine_ = 0;  // the first source that is not the log (A)
     std::vector<std::string> body_;
     std::vector<Box> hard_, soft_;
     std::vector<std::pair<std::string, Point>> label_requests_;  // text, circle centre in pixels
@@ -277,6 +284,46 @@ void Plot::layout() {
     stone_radius_ = std::max(4.0, kStoneRadius * scale_);
 }
 
+// A stone is stationary for the shot when every plotted source has it and none of them moved it. It is drawn from the
+// first of log, A, B whose view has a final position.
+void Plot::find_stationary() {
+    for (std::size_t k = 0; k < sources_.size(); ++k) {
+        if (!sources_[k].log) {
+            first_engine_ = k;
+            break;
+        }
+    }
+    std::set<int> ids;
+    for (const std::vector<StoneView>& views : views_) {
+        for (const StoneView& view : views) ids.insert(view.id);
+    }
+    for (int id : ids) {
+        std::vector<const StoneView*> found(sources_.size(), nullptr);
+        bool stationary = true;
+        for (std::size_t k = 0; k < sources_.size() && stationary; ++k) {
+            for (const StoneView& view : views_[k]) {
+                if (view.id == id) found[k] = &view;
+            }
+            if (!found[k] || found[k]->moved) stationary = false;
+        }
+        if (!stationary) continue;
+        std::vector<std::size_t> order;
+        for (std::size_t k = 0; k < sources_.size(); ++k) {
+            if (sources_[k].log) order.push_back(k);
+        }
+        for (std::size_t k = 0; k < sources_.size(); ++k) {
+            if (!sources_[k].log) order.push_back(k);
+        }
+        std::optional<std::pair<std::size_t, const StoneView*>>& chosen = stationary_[id];
+        for (std::size_t k : order) {
+            if (found[k]->final_at) {
+                chosen = std::make_pair(k, found[k]);
+                break;
+            }
+        }
+    }
+}
+
 void Plot::draw_sheet() {
     double top = sy(kViewMaxY);
     double bottom = sy(kViewMinY);
@@ -307,8 +354,8 @@ void Plot::draw_header() {
     double block_width = 0.0;
     for (const RenderedSource& source : sources_) {
         std::string text = source.log ? source.label
-                                      : source.label + "  " + source.status + "  steps=" + std::to_string(source.steps) +
-                                            "  collisions=" + std::to_string(source.collisions.size());
+                                      : source.label + "  " + source.status + "  steps=" + std::to_string(source.steps);
+        if (!source.log && draw_collisions_) text += "  collisions=" + std::to_string(source.collisions.size());
         std::size_t code_points = 0;
         for (unsigned char c : text) code_points += (c & 0xC0) != 0x80 ? 1 : 0;
         block_width = std::max(block_width, 52.0 + 6.2 * static_cast<double>(code_points));
@@ -387,6 +434,7 @@ void Plot::draw_stones() {
             // The recorded final positions: grey outlines on top, no labels of their own.
             for (const StoneView& view : views_[k]) {
                 if (!view.final_at) continue;
+                if (stationary_.count(view.id)) continue;  // drawn once, in A's iteration
                 double cx = sx(view.final_at->x);
                 double cy = sy(view.final_at->y);
                 body_.push_back("<circle cx=\"" + pixels(cx) + "\" cy=\"" + pixels(cy) + "\" r=\"" +
@@ -398,12 +446,21 @@ void Plot::draw_stones() {
         }
         double radius = stone_radius_ * (1.0 - 0.15 * static_cast<double>(k));
         for (const StoneView& view : views_[k]) {
-            if (!view.final_at) continue;
-            double cx = sx(view.final_at->x);
-            double cy = sy(view.final_at->y);
+            const RenderedSource* from = &sources_[k];
+            const StoneView* at = &view;
+            if (auto it = stationary_.find(view.id); it != stationary_.end()) {
+                // A stone that never moved: one circle from the chosen source, in A's shape (this is A's iteration).
+                if (k != first_engine_) continue;
+                if (!it->second) continue;
+                from = &sources_[it->second->first];
+                at = it->second->second;
+            }
+            if (!at->final_at) continue;
+            double cx = sx(at->final_at->x);
+            double cy = sy(at->final_at->y);
             body_.push_back("<circle class=\"stone\" cx=\"" + pixels(cx) + "\" cy=\"" + pixels(cy) + "\" r=\"" +
-                            pixels(radius) + "\" fill=\"" + sources_[k].color + "\" fill-opacity=\"0.15\" stroke=\"" +
-                            sources_[k].color + "\" stroke-opacity=\"0.85\"/>");
+                            pixels(radius) + "\" fill=\"" + from->color + "\" fill-opacity=\"0.15\" stroke=\"" +
+                            from->color + "\" stroke-opacity=\"0.85\"/>");
             add_hard_box(Box{cx - radius, cy - radius, cx + radius, cy + radius});
             // One label per stone and place: B repeats A's only where the stone ended elsewhere (4 px or more).
             bool near = false;
@@ -599,6 +656,7 @@ void Plot::draw_panel() {
 
 std::string Plot::render() {
     for (const RenderedSource& source : sources_) views_.push_back(stone_views(source.data, source.log));
+    find_stationary();
     layout();
 
     std::vector<std::string> head;
@@ -620,8 +678,10 @@ std::string Plot::render() {
     draw_paths();
     draw_stones();
     draw_labels();
-    draw_collisions();
-    draw_panel();
+    if (draw_collisions_) {
+        draw_collisions();
+        draw_panel();
+    }
 
     std::string out;
     for (const std::string& piece : head) out += piece + "\n";
@@ -791,8 +851,9 @@ std::vector<Collision> infer_collisions(const RenderSource& source, double margi
     return found;
 }
 
-std::string render_shot_svg(const std::string& shot_id, const std::vector<RenderedSource>& sources) {
-    Plot plot(shot_id, sources);
+std::string render_shot_svg(const std::string& shot_id, const std::vector<RenderedSource>& sources,
+                            bool draw_collisions) {
+    Plot plot(shot_id, sources, draw_collisions);
     return plot.render();
 }
 

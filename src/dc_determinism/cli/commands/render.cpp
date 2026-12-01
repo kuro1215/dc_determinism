@@ -31,7 +31,7 @@ namespace {
 
 constexpr double kProgressIntervalSeconds = 5.0;
 const char* const kColorA = "#00a86b";
-const char* const kColorB = "#2563eb";
+const char* const kColorB = "#6a51a3";
 const char* const kColorLog = "#8f8f8f";
 const char* const kContractKeys[] = {"observation", "max_steps", "record_digest", "corpus_input_sha256"};
 
@@ -166,6 +166,7 @@ int command_render_trajectory(const ParsedArgs& args) {
     const std::string path_a = args.text_or("a", "");
     const bool has_b = args.has("b");
     const std::string path_b = args.text_or("b", "");
+    const bool draw_collisions = args.flag("collisions");
     double margin = args.real("contact_margin");
     if (margin == 0.0) margin = 0.0;  // a -0.0 becomes +0.0 (it would be written as "-0.0")
     const fs::path output = normalised_output(args.text_or("output", ""));
@@ -320,7 +321,7 @@ int command_render_trajectory(const ParsedArgs& args) {
                                 sources.push_back(build_log_source(*log_source, catalogue->rows()[found->second], log_block));
                             }
                         }
-                        write_file_new(output / path_from_utf8(file_name_of(shot)), render_shot_svg(shot.id, sources));
+                        write_file_new(output / path_from_utf8(file_name_of(shot)), render_shot_svg(shot.id, sources, draw_collisions));
                         written[i] = 1;
                         Json row = Json::object();
                         row["index"] = shot.index;
@@ -378,6 +379,7 @@ int command_render_trajectory(const ParsedArgs& args) {
         report["inputs"] = inputs;
         report["logs"] = logs_block;
         report["contact_margin_m"] = margin;
+        report["collisions_drawn"] = draw_collisions;
         report["contract_differences"] = contract_differences;
         report["shots"] = rows_json;
         report["a_only"] = a_only;

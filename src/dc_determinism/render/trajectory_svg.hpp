@@ -70,8 +70,14 @@ struct RenderedSource {
     std::vector<Collision> collisions;
 };
 
-// The SVG text of one shot (sources in plot order).
-std::string render_shot_svg(const std::string& shot_id, const std::vector<RenderedSource>& sources);
+// The SVG text of one shot (sources in plot order). `draw_collisions` adds the contact information: the markers, the
+// side panel and the collision counts in the legend (the collisions of `sources` are used as given either way).
+//
+// A stone that did not move in any plotted source (every source has it, none with a path) is drawn once, not once per
+// source: from the log when there is one, else from A (else B), as A's final circle in that source's colour, with
+// one label.
+std::string render_shot_svg(const std::string& shot_id, const std::vector<RenderedSource>& sources,
+                            bool draw_collisions);
 
 // The collision entries of `render.json` (`label` is `<tag><number>`).
 Json collisions_json(const std::string& tag, const std::vector<Collision>& collisions);

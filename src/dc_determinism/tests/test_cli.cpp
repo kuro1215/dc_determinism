@@ -76,6 +76,9 @@ TEST(accepted_invocations) {
         "render trajectory a.zip --output o b.zip",  // options between the positionals
         "render trajectory a.zip --output o --contact-margin 0",
         "render trajectory a.zip --out o --con 0.02 --sh ids.txt",
+        "render trajectory a.zip --output o --collisions",
+        "render trajectory a.zip b.zip --collisions --output o --contact-margin 0.01",
+        "render trajectory a.zip --output o --col",
     };
     for (const char* line : good) {
         int code = outcome(line);
@@ -141,6 +144,7 @@ TEST(rejected_invocations) {
         "render trajectory a.zip --output o --contact-margin nan",
         "render trajectory a.zip --output o --workers 0",
         "render trajectory a.zip --output o --bogus",
+        "render trajectory a.zip --output o --co 0.01",                      // ambiguous: --collisions, --contact-margin
         "compare",
         "compare simulator a.json --output c.json",                          // B missing
         "compare simulator a.json b.json c.json --output d.json",
@@ -229,6 +233,9 @@ TEST(defaults_and_types) {
     CHECK(!one.has("shots"));
     CHECK_EQ(one.real("contact_margin"), 0.005);
     CHECK(one.integer("workers") >= 1);
+    CHECK(!one.flag("collisions"));
+    CHECK(parser->parse(split("render trajectory a.zip --output o --collisions")).flag("collisions"));
+    CHECK(parser->parse(split("render trajectory a.zip --output o --col")).flag("collisions"));
     cli::ParsedArgs two = parser->parse(split("render trajectory a.zip --output o b.zip --contact-margin 0.01"));
     CHECK_EQ(two.text_or("a", ""), std::string("a.zip"));
     CHECK_EQ(two.text_or("b", ""), std::string("b.zip"));

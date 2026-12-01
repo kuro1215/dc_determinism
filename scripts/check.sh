@@ -248,6 +248,10 @@ if printf '%s\n' "$out" | grep -qx -e 0.01; then ok; else fail "render trajector
 run_wrapper x86_64 Linux 0 "dc_determinism-cpu:local=amd64" render trajectory a.zip --contact-margin=0.02 --output svg
 expect_contains "render trajectory with one archive: A is translated" "$out" "/w/dc_determinism/a.zip"
 expect_contains "render trajectory --contact-margin=VALUE is passed through" "$out" "--contact-margin=0.02"
+run_wrapper x86_64 Linux 0 "dc_determinism-cpu:local=amd64" render trajectory a.zip --collisions b.zip --output svg
+expect_contains "render trajectory --collisions: A is translated" "$out" "/w/dc_determinism/a.zip"
+expect_contains "render trajectory --collisions: B after the flag is translated" "$out" "/w/dc_determinism/b.zip"
+expect_contains "render trajectory --collisions is passed through" "$out" "--collisions"
 
 # prebuild builds for the host it runs on and drives the Docker CLI: a Linux host runs its own host binary (no container),
 # for either architecture
